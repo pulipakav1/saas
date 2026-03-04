@@ -1,0 +1,108 @@
+version: '3.9'
+
+
+
+services:
+
+  frontend:
+    build:
+      context: ./frontend
+      target: builder          
+    command: npm run dev
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_API_URL: http://localhost:3001
+    volumes:
+      - ./frontend/src:/app/src  
+    depends_on:
+      - api
+    networks:
+      - app_net
+
+  # ── API ───────────────────────────────────────────────────
+  api:
+    build:
+      context: ./backend
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV:     development
+      PORT:         3001
+      DB_HOST:      postgres
+      DB_PORT:      5432
+      DB_NAME:      saas_analytics
+      DB_USER:      app_user
+      DB_PASSWORD:  dev_password
+      DB_POOL_MAX:  10
+      REDIS_URL:    redis://redis:6379
+      LOG_LEVEL:    debug
+      ENABLE_ETL:   "true"
+      AUTH0_DOMAIN:   your-tenant.auth0.com
+      AUTH0_AUDIENCE: https://api.yourapp.com
+    volumes:
+      - ./backend/src:/app/src  
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB:       saas_analytics
+      POSTGRES_USER:     postgres        
+      POSTGRES_PASSWORD: dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./backend/src/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./backend/src/db/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql
+      - ./scripts/create_app_user.sql:/docker-entrypoint-initdb.d/00_user.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d saas_analytics"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app_net
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    networks:
+      - app_net
+
+ 
+  artillery:
+    image: artilleryio/artillery:latest
+    profiles: ["load-test"]
+    volumes:
+      - ./scripts/load-test.yml:/scripts/load-test.yml
+    command: run /scripts/load-test.yml
+    depends_on:
+      - api
+    networks:
+      - app_net
+
+volumes:
+  pg_data:
+  redis_data:
+
+networks:
+  app_net:
+    driver: bridge

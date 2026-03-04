@@ -1,0 +1,66 @@
+{
+  "family": "saas-analytics",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/ecsTaskExecutionRole",
+  "taskRoleArn":      "arn:aws:iam::ACCOUNT_ID:role/ecsTaskRole",
+
+  "containerDefinitions": [
+    {
+      "name": "api",
+      "image": "ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/saas-analytics-api:latest",
+      "portMappings": [
+        { "containerPort": 3001, "hostPort": 3001, "protocol": "tcp" }
+      ],
+      "environment": [
+        { "name": "NODE_ENV",   "value": "production" },
+        { "name": "PORT",       "value": "3001" },
+        { "name": "DB_PORT",    "value": "5432" },
+        { "name": "DB_POOL_MAX","value": "20" },
+        { "name": "ENABLE_ETL", "value": "true" }
+      ],
+      "secrets": [
+        { "name": "DB_HOST",     "valueFrom": "arn:aws:ssm:us-east-1:ACCOUNT_ID:parameter/saas/DB_HOST" },
+        { "name": "DB_NAME",     "valueFrom": "arn:aws:ssm:us-east-1:ACCOUNT_ID:parameter/saas/DB_NAME" },
+        { "name": "DB_USER",     "valueFrom": "arn:aws:ssm:us-east-1:ACCOUNT_ID:parameter/saas/DB_USER" },
+        { "name": "DB_PASSWORD", "valueFrom": "arn:aws:ssm:us-east-1:ACCOUNT_ID:parameter/saas/DB_PASSWORD" },
+        { "name": "REDIS_URL",   "valueFrom": "arn:aws:ssm:us-east-1:ACCOUNT_ID:parameter/saas/REDIS_URL" },
+        { "name": "AUTH0_DOMAIN","valueFrom": "arn:aws:ssm:us-east-1:ACCOUNT_ID:parameter/saas/AUTH0_DOMAIN" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/saas-analytics",
+          "awslogs-region":        "us-east-1",
+          "awslogs-stream-prefix": "api"
+        }
+      },
+      "healthCheck": {
+        "command": ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"],
+        "interval": 30,
+        "timeout": 10,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "essential": true
+    },
+    {
+      "name": "frontend",
+      "image": "ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/saas-analytics-frontend:latest",
+      "portMappings": [
+        { "containerPort": 80, "hostPort": 80, "protocol": "tcp" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group":         "/ecs/saas-analytics",
+          "awslogs-region":        "us-east-1",
+          "awslogs-stream-prefix": "frontend"
+        }
+      },
+      "essential": true
+    }
+  ]
+}
